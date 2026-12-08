@@ -1,0 +1,2 @@
+# Local Whisper back end (larger download; first run fetches the model)
+faster-whisper

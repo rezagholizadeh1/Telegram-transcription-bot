@@ -1,0 +1,2 @@
+# Free recogniser back end (the companion repository)
+transcriber @ git+https://github.com/rezagholizadeh1/free-transcribing-text.git

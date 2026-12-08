@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Transcriber</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        /* Adopt the user's Telegram theme (light or dark) */
+        body { font-family: sans-serif; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000);
+               display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh;
+               margin: 0; padding: 20px; box-sizing: border-box; text-align: center; }
+        select { padding: 10px; margin-bottom: 20px; font-size: 16px; border-radius: 8px;
+                 border: 1px solid var(--tg-theme-hint-color, #ccc); background: var(--tg-theme-secondary-bg-color, #f4f4f5);
+                 color: var(--tg-theme-text-color, #000); width: 100%; max-width: 300px; }
+        #recordBtn { background: var(--tg-theme-button-color, #3390ec); color: var(--tg-theme-button-text-color, #fff);
+                     border: none; border-radius: 50%; width: 100px; height: 100px; font-size: 18px; font-weight: bold;
+                     cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,.1); }
+        #recordBtn.recording { background: #ff3b30; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,59,48,.7); } 70% { box-shadow: 0 0 0 20px rgba(255,59,48,0); }
+                           100% { box-shadow: 0 0 0 0 rgba(255,59,48,0); } }
+        #status { margin-top: 20px; font-size: 14px; color: var(--tg-theme-hint-color, #888); min-height: 40px; }
+        #result { margin-top: 12px; max-width: 520px; white-space: pre-wrap; text-align: start; }
+    </style>
+</head>
+<body>
+    <h2>Transcribe audio</h2>
+    <select id="languageSelect">
+        <option value="fa">فارسی (Persian)</option>
+        <option value="en">English</option>
+    </select>
+    <button id="recordBtn">Record</button>
+    <div id="status">Tap to start recording</div>
+    <div id="result" dir="auto"></div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.ready(); tg.expand();
+
+        const recordBtn = document.getElementById('recordBtn');
+        const statusText = document.getElementById('status');
+        const resultBox = document.getElementById('result');
+        const languageSelect = document.getElementById('languageSelect');
+        let mediaRecorder, audioChunks = [], isRecording = false;
+
+        recordBtn.addEventListener('click', async () => {
+            if (!isRecording) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+                    audioChunks = [];
+                    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+                    mediaRecorder.onstop = async () => {
+                        statusText.innerText = "Transcribing… ⏳";
+                        await sendToBackend(new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' }));
+                    };
+                    mediaRecorder.start();
+                    isRecording = true;
+                    recordBtn.classList.add('recording');
+                    recordBtn.innerText = "Stop";
+                    statusText.innerText = "Recording… tap again to stop.";
+                    resultBox.innerText = "";
+                } catch (err) {
+                    statusText.innerText = "Cannot access the microphone. Please check permissions.";
+                }
+            } else {
+                mediaRecorder.stop();
+                isRecording = false;
+                recordBtn.classList.remove('recording');
+                recordBtn.innerText = "Record";
+                mediaRecorder.stream.getTracks().forEach(t => t.stop());  // turn the microphone indicator off
+            }
+        });
+
+        async function sendToBackend(blob) {
+            const form = new FormData();
+            form.append("audio", blob, "voice.webm");
+            form.append("language", languageSelect.value);
+            try {
+                const response = await fetch('/api/transcribe', {
+                    method: 'POST',
+                    headers: { 'X-Telegram-Init-Data': tg.initData },   // lets the server verify who is asking
+                    body: form
+                });
+                const result = await response.json();
+                if (response.ok && result.success) {
+                    statusText.innerText = "Done";
+                    resultBox.innerText = result.text;
+                } else {
+                    statusText.innerText = result.detail || "Something went wrong.";
+                }
+            } catch (err) {
+                statusText.innerText = "Could not reach the server.";
+            }
+        }
+    </script>
+</body>
+</html>
